@@ -1,0 +1,21 @@
+# Private working docs — never publish
+CLAUDE.md
+PLAN.md
+
+# Secrets
+.env
+.env.local
+*.key
+
+# n8n local data (contains credentials + encryption key)
+.n8n/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS
+.DS_Store
+
+# gstack browser tooling state (not part of the project)
+.gstack/

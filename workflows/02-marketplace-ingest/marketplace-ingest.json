@@ -1,0 +1,241 @@
+{
+  "id": "marketplaceIngest",
+  "name": "02 · Marketplace Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "marketplace-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -820,
+        300
+      ],
+      "webhookId": "marketplace-ingest"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize an order from any marketplace into one canonical shape, then validate.\n// Body: { \"source\": \"amazon\"|\"shopify\"|\"mercadolibre\"|\"csv\", \"payload\": <object>, \"csv\": <string> }\nconst secret = $env.WEBHOOK_SHARED_SECRET || '';\nif (secret) {\n  const got = ($input.first().json.headers || {})['x-webhook-secret'] || '';\n  if (got !== secret) return [{ json: { _error: true, _status: 401, _message: 'invalid or missing X-Webhook-Secret' } }];\n}\nconst body = $input.first().json.body || {};\nconst source = String(body.source || '').toLowerCase();\nconst p = body.payload;\nconst rows = [];\n\nif (source === 'amazon') {\n  rows.push({\n    order_id: p.amazon_order_id, source: 'amazon',\n    customer_name: p.buyer_name, customer_email: p.buyer_email,\n    sku: p.sku, qty: Number(p.quantity), unit_price: Number(p.item_price),\n    currency: p.currency, total: Number(p.quantity) * Number(p.item_price),\n    status: p.order_status, ordered_at: p.purchase_date\n  });\n} else if (source === 'shopify') {\n  const c = p.customer || {};\n  const name = [c.first_name, c.last_name].filter(Boolean).join(' ');\n  for (const li of (p.line_items || [])) {\n    rows.push({\n      order_id: String(p.order_number), source: 'shopify',\n      customer_name: name, customer_email: c.email,\n      sku: li.sku, qty: Number(li.quantity), unit_price: Number(li.price),\n      currency: p.currency, total: Number(li.quantity) * Number(li.price),\n      status: p.financial_status, ordered_at: p.created_at\n    });\n  }\n} else if (source === 'mercadolibre') {\n  const b = p.buyer || {};\n  for (const oi of (p.order_items || [])) {\n    const item = oi.item || {};\n    rows.push({\n      order_id: String(p.id), source: 'mercadolibre',\n      customer_name: b.nickname, customer_email: b.email,\n      sku: item.seller_sku, qty: Number(oi.quantity), unit_price: Number(oi.unit_price),\n      currency: p.currency_id, total: Number(oi.quantity) * Number(oi.unit_price),\n      status: p.status, ordered_at: p.date_created\n    });\n  }\n} else if (source === 'csv') {\n  const text = typeof p === 'string' ? p : String(body.csv || '');\n  const lines = text.trim().split(/\\r?\\n/);\n  const headers = (lines.shift() || '').split(',').map(h => h.trim());\n  for (const line of lines) {\n    if (!line.trim()) continue;\n    const cells = line.split(',');\n    const rec = {};\n    headers.forEach((h, i) => { rec[h] = (cells[i] || '').trim(); });\n    rows.push({\n      order_id: rec.order_id, source: 'csv',\n      customer_name: rec.customer_name, customer_email: rec.customer_email,\n      sku: rec.sku, qty: Number(rec.qty), unit_price: Number(rec.unit_price),\n      currency: rec.currency, total: Number(rec.qty) * Number(rec.unit_price),\n      status: rec.status, ordered_at: rec.ordered_at\n    });\n  }\n} else {\n  return [{ json: { _error: true, _status: 400, _message: 'unknown or missing source: ' + source } }];\n}\n\n// Validate every normalized row; reject the whole batch if any field is bad.\nfunction problemsFor(r) {\n  const p = [];\n  if (!r.order_id) p.push('order_id');\n  if (!r.sku) p.push('sku');\n  if (!Number.isFinite(r.qty) || r.qty <= 0) p.push('qty');\n  if (!Number.isFinite(r.unit_price) || r.unit_price < 0) p.push('unit_price');\n  if (!r.ordered_at) p.push('ordered_at');\n  return p;\n}\nif (rows.length === 0) {\n  return [{ json: { _error: true, _status: 400, _message: 'no orders parsed from payload' } }];\n}\nconst problems = [];\nrows.forEach((r, i) => { const p = problemsFor(r); if (p.length) problems.push({ index: i, invalid: p }); });\nif (problems.length) {\n  return [{ json: { _error: true, _status: 422, _message: 'validation failed', problems } }];\n}\nreturn rows.map(r => ({ json: r }));"
+      },
+      "id": "norm",
+      "name": "Normalize order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json._error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "iferr",
+      "name": "IF invalid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"error\": $json._message, \"problems\": $json.problems || [] } }}",
+        "options": {
+          "responseCode": "={{ $json._status }}"
+        }
+      },
+      "id": "resp400",
+      "name": "Respond rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public",
+          "cachedResultName": "public"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "list",
+          "value": "marketplace_orders",
+          "cachedResultName": "marketplace_orders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $json.order_id }}",
+            "source": "={{ $json.source }}",
+            "customer_name": "={{ $json.customer_name }}",
+            "customer_email": "={{ $json.customer_email }}",
+            "sku": "={{ $json.sku }}",
+            "qty": "={{ $json.qty }}",
+            "unit_price": "={{ $json.unit_price }}",
+            "currency": "={{ $json.currency }}",
+            "total": "={{ $json.total }}",
+            "status": "={{ $json.status }}",
+            "ordered_at": "={{ $json.ordered_at }}"
+          },
+          "matchingColumns": [
+            "source",
+            "order_id",
+            "sku"
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "pg",
+      "name": "Store orders",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -160,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CHQthfKj5ZxNd53a",
+          "name": "Postgres account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Normalize order').all().map(i => i.json);\nreturn [{ json: { ingested: rows.length, source: rows[0] ? rows[0].source : null, orders: rows } }];"
+      },
+      "id": "sum",
+      "name": "Summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "resp",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        280,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize order": {
+      "main": [
+        [
+          {
+            "node": "IF invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF invalid": {
+      "main": [
+        [
+          {
+            "node": "Respond rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Store orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store orders": {
+      "main": [
+        [
+          {
+            "node": "Summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "errorHandler"
+  },
+  "active": false
+}

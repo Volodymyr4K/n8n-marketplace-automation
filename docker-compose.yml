@@ -1,0 +1,26 @@
+# Reproducible Postgres for anyone cloning this repo.
+#   docker compose up -d
+# Brings up Postgres on 127.0.0.1:5432 with the triage_log table already created
+# (see db/init/). The workflows connect to 127.0.0.1:5432 regardless of whether
+# Postgres comes from here or from a local install — the connection is identical.
+services:
+  postgres:
+    image: postgres:16
+    container_name: acmeseller-pg
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_PASSWORD: acme_dev_pw
+      POSTGRES_DB: acmeseller
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acme -d acmeseller"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

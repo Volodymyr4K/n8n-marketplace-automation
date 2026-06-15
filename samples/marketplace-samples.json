@@ -1,0 +1,47 @@
+{
+  "amazon": {
+    "source": "amazon",
+    "payload": {
+      "amazon_order_id": "111-2223334-5556667",
+      "buyer_name": "Alice Brown",
+      "buyer_email": "alice@example.com",
+      "sku": "TSHIRT-BLK-M",
+      "quantity": 2,
+      "item_price": 19.99,
+      "currency": "USD",
+      "order_status": "Shipped",
+      "purchase_date": "2026-06-10T09:15:00Z"
+    }
+  },
+  "shopify": {
+    "source": "shopify",
+    "payload": {
+      "order_number": 1042,
+      "customer": { "first_name": "Bob", "last_name": "Lee", "email": "bob@example.com" },
+      "line_items": [
+        { "sku": "MUG-WHT", "quantity": 3, "price": 8.5 },
+        { "sku": "STICKER-PACK", "quantity": 1, "price": 4.0 }
+      ],
+      "currency": "EUR",
+      "financial_status": "paid",
+      "created_at": "2026-06-11T14:02:00Z"
+    }
+  },
+  "mercadolibre": {
+    "source": "mercadolibre",
+    "payload": {
+      "id": 2000003456789,
+      "buyer": { "nickname": "CARLOSM", "email": "carlos@example.com" },
+      "order_items": [
+        { "item": { "seller_sku": "CABLE-USB-C" }, "quantity": 5, "unit_price": 3.25 }
+      ],
+      "currency_id": "ARS",
+      "status": "paid",
+      "date_created": "2026-06-12T18:40:00Z"
+    }
+  },
+  "csv": {
+    "source": "csv",
+    "csv": "order_id,customer_name,customer_email,sku,qty,unit_price,currency,status,ordered_at\nD-501,Dana White,dana@example.com,HAT-RED,1,12.00,USD,shipped,2026-06-09T10:00:00Z\nD-502,Evan Green,evan@example.com,SOCKS-3PK,4,6.50,USD,paid,2026-06-09T11:30:00Z"
+  }
+}

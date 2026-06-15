@@ -1,0 +1,27 @@
+[
+  {
+    "label": "sales lead (rules hit, no LLM)",
+    "expect_category": "sales_lead",
+    "payload": { "from": "buyer@acme.com", "subject": "Wholesale pricing", "body": "Do you offer wholesale pricing for bulk orders of 500+ units?" }
+  },
+  {
+    "label": "order status (rules hit, no LLM)",
+    "expect_category": "order_status",
+    "payload": { "from": "kate@x.com", "subject": "Order #10293", "body": "Where is my order? Has it shipped yet?" }
+  },
+  {
+    "label": "spam (rules hit, no LLM)",
+    "expect_category": "spam",
+    "payload": { "from": "promo@spam.io", "subject": "Win!", "body": "Click here to win a crypto giveaway, unsubscribe anytime" }
+  },
+  {
+    "label": "ambiguous complaint (rules miss, LLM needed)",
+    "expect_category": "complaint",
+    "payload": { "from": "jane@x.com", "subject": "Hi", "body": "I got the package yesterday but the color is not what I expected and one piece looks off." }
+  },
+  {
+    "label": "ambiguous refund (rules miss, LLM needed)",
+    "expect_category": "refund",
+    "payload": { "from": "sam@x.com", "subject": "question", "body": "The shoes do not fit, what are my options to send them back and get my money?" }
+  }
+]

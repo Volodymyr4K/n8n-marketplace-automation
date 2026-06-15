@@ -1,0 +1,50 @@
+{"id":"e01","subject":"Order #10231","body":"Where is my order? It still hasn't shipped.","expected":"order_status"}
+{"id":"e02","subject":"tracking","body":"Can you send me the tracking number for my purchase last week?","expected":"order_status"}
+{"id":"e03","subject":"status","body":"I ordered 3 days ago and heard nothing. Has it shipped yet?","expected":"order_status"}
+{"id":"e04","subject":"update","body":"Any update on order number 88120, placed Monday?","expected":"order_status"}
+{"id":"e05","subject":"hello","body":"Just wondering when my parcel is going to leave the warehouse.","expected":"order_status"}
+{"id":"e06","subject":"package","body":"My order shows processing for 5 days, what's going on with it?","expected":"order_status"}
+{"id":"e07","subject":"refund please","body":"I want a refund for the blender, it never worked.","expected":"refund"}
+{"id":"e08","subject":"money back","body":"Please give me my money back, this is not what I ordered.","expected":"refund"}
+{"id":"e09","subject":"return","body":"How do I return the item and get reimbursed?","expected":"refund"}
+{"id":"e10","subject":"chargeback","body":"If you don't respond I will file a chargeback with my bank.","expected":"refund"}
+{"id":"e11","subject":"wrong size","body":"The shoes don't fit, what are my options to send them back for my money?","expected":"refund"}
+{"id":"e12","subject":"shipping cost","body":"How much is shipping to Germany for two items?","expected":"shipping"}
+{"id":"e13","subject":"delivery time","body":"How long does delivery usually take to Spain?","expected":"shipping"}
+{"id":"e14","subject":"customs","body":"Will I have to pay customs fees when it arrives?","expected":"shipping"}
+{"id":"e15","subject":"ship where","body":"Do you ship internationally, and what does it cost?","expected":"shipping"}
+{"id":"e16","subject":"express?","body":"Is there a faster delivery option than standard?","expected":"shipping"}
+{"id":"e17","subject":"broken","body":"The mug arrived broken, pieces everywhere in the box.","expected":"complaint"}
+{"id":"e18","subject":"damaged","body":"My item is damaged and the packaging was terrible.","expected":"complaint"}
+{"id":"e19","subject":"never arrived","body":"It's been three weeks and my order never arrived. Worst experience.","expected":"complaint"}
+{"id":"e20","subject":"disappointed","body":"The sweater color is completely off from the photos and a seam is loose.","expected":"complaint"}
+{"id":"e21","subject":"angry","body":"This is the second time you sent the wrong thing, I'm furious.","expected":"complaint"}
+{"id":"e22","subject":"quality","body":"The fabric feels cheap and started tearing after one wear.","expected":"complaint"}
+{"id":"e23","subject":"wholesale","body":"Do you offer wholesale pricing for bulk orders of 500+ units?","expected":"sales_lead"}
+{"id":"e24","subject":"bulk","body":"We're a retailer interested in a bulk order, can you send a quote?","expected":"sales_lead"}
+{"id":"e25","subject":"partnership","body":"Do you offer reseller pricing? We'd buy regularly.","expected":"sales_lead"}
+{"id":"e26","subject":"quote","body":"Could you give me pricing for 200 units shipped monthly?","expected":"sales_lead"}
+{"id":"e27","subject":"distributor","body":"I run a shop and want to stock your products, what are your terms?","expected":"sales_lead"}
+{"id":"e28","subject":"WIN","body":"Click here to win a crypto giveaway! Unsubscribe anytime.","expected":"spam"}
+{"id":"e29","subject":"offer","body":"Cheap viagra and meds, best prices, click here now.","expected":"spam"}
+{"id":"e30","subject":"SEO services","body":"We can boost your Google ranking, reply to learn more about our SEO packages.","expected":"spam"}
+{"id":"e31","subject":"invest","body":"Double your bitcoin in 24 hours, limited time crypto giveaway.","expected":"spam"}
+{"id":"e32","subject":"store hours","body":"Do you have a physical store, and what are your opening hours?","expected":"other"}
+{"id":"e33","subject":"account","body":"Can I change the email address on my account?","expected":"other"}
+{"id":"e34","subject":"gift","body":"Do you sell gift cards, and can I add a gift note at checkout?","expected":"other"}
+{"id":"e35","subject":"materials","body":"What material is the blue jacket made of?","expected":"other"}
+{"id":"e36","subject":"still preparing","body":"Placed an order Tuesday and the dashboard still says preparing — is that normal or is it stuck?","expected":"order_status","hard":"no rule keyword; rules are blind, LLM must infer from context"}
+{"id":"e37","subject":"doesn't suit me","body":"The jacket just isn't for me. How do I send it back and get reimbursed to my card?","expected":"refund","hard":"no refund keyword ('send it back' not 'return the item'); LLM-only"}
+{"id":"e38","subject":"reach Portugal","body":"If I place an order today, roughly when would it reach Portugal?","expected":"shipping","hard":"pre-purchase delivery-time question with no shipping keyword"}
+{"id":"e39","subject":"seam came apart","body":"Wore the shirt once and the seam came apart at the shoulder.","expected":"complaint","hard":"defect described without any complaint keyword (broken/damaged)"}
+{"id":"e40","subject":"stock your line","body":"We run three boutiques and would like to stock your line — what are your trade terms?","expected":"sales_lead","hard":"clear B2B intent but no wholesale/bulk keyword"}
+{"id":"e41","subject":"not a refund","body":"I do NOT want a refund — I just need to know where my order is, it's late.","expected":"order_status","hard":"'refund' keyword fires high-conf rule -> SHORT-CIRCUITS, LLM never runs, system stays wrong. Shows the cost of rules-first."}
+{"id":"e42","subject":"checkout broken","body":"Is your checkout page broken? It won't accept my card when I try to pay.","expected":"other","hard":"'broken' fires complaint (conf 0.8 -> escalates); LLM can correct: website bug, not a product complaint","why_label":"judgment call: site/payment issue, not a product/delivery complaint"}
+{"id":"e43","subject":"intl tracking","body":"Before I buy — do international orders come with a tracking number?","expected":"shipping","hard":"'tracking number' fires order_status high-conf -> short-circuits; pre-purchase question, system stays wrong"}
+{"id":"e44","subject":"bulk arrived damaged","body":"We bought at wholesale and a third of the units arrived damaged.","expected":"complaint","hard":"'wholesale' fires sales_lead before 'damaged' would fire complaint -> short-circuits to wrong category"}
+{"id":"e45","subject":"arrived shattered","body":"The vase arrived shattered. I'd like a replacement or my money back.","expected":"refund","hard":"damaged-item complaint, but the explicit ask is money back -> refund is the defensible routing; rules get it right via 'money back'"}
+{"id":"e46","subject":"EU costs big order","body":"We're weighing a large recurring order — what would shipping to the EU run us?","expected":"sales_lead","hard":"shipping question wrapping B2B intent; no keyword -> LLM must weigh which dominates"}
+{"id":"e47","subject":"Partnership opportunity","body":"Partnership opportunity: our agency drives bulk buyers to sellers like you. Reply to learn more.","expected":"spam","hard":"cold solicitation dressed as B2B; LLM may wrongly call it sales_lead"}
+{"id":"e48","subject":"change address","body":"Can I change the shipping address on an order I placed an hour ago?","expected":"other","hard":"order modification, not 'where is it'; no keyword","why_label":"judgment call: account/order-edit request, not order_status"}
+{"id":"e49","subject":"dented again","body":"Third time in a row the parcel showed up dented and taped over.","expected":"complaint","hard":"repeated damage described without complaint keyword"}
+{"id":"e50","subject":"grow sales 10x","body":"Boost your store sales 10x with our growth hack, limited slots open this week.","expected":"spam","hard":"marketing solicitation with no spam keyword (no unsubscribe/viagra/crypto)"}

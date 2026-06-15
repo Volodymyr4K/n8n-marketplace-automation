@@ -1,0 +1,671 @@
+{
+  "id": "heroInboundTriage",
+  "name": "01 · Inbound Triage (hero)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound-triage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1040,
+        300
+      ],
+      "webhookId": "inbound-triage"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO processed_events (external_id) VALUES ($1) ON CONFLICT (external_id) DO NOTHING RETURNING true AS claimed;",
+        "options": {
+          "queryReplacement": "={{ $('Validate + Auth').first().json.external_id }}"
+        }
+      },
+      "id": "idempotency",
+      "name": "Idempotency check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -540,
+        160
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CHQthfKj5ZxNd53a",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cd",
+              "leftValue": "={{ $json.claimed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if_dup",
+      "name": "IF duplicate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"duplicate\": true, \"external_id\": $('Validate + Auth').first().json.external_id } }}",
+        "options": {}
+      },
+      "id": "respond_duplicate",
+      "name": "Respond duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -200,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate + authenticate the inbound request, then normalize it.\n// Webhook item shape: { headers, params, query, body }.\nconst item = $input.first().json;\nconst body = item.body || {};\nconst headers = item.headers || {};\n\nconst secret = $env.WEBHOOK_SHARED_SECRET || '';\nfunction reject(status, message) {\n  return [{ json: { _ok: false, _status: status, _message: message } }];\n}\n\n// Auth: only enforced when a shared secret is configured.\nif (secret) {\n  const provided = headers['x-webhook-secret'] || '';\n  if (provided !== secret) return reject(401, 'invalid or missing X-Webhook-Secret');\n}\n\n// Input validation.\nconst required = ['from', 'body'];\nfor (const f of required) {\n  if (!body[f] || typeof body[f] !== 'string') return reject(400, `missing or invalid field: ${f}`);\n}\n\n// Normalize.\nconst external_id = body.external_id || `${body.from}:${Date.now()}`;\nreturn [{ json: {\n  _ok: true,\n  external_id,\n  channel: body.channel || 'email',\n  from: body.from,\n  subject: body.subject || '',\n  text: body.body,\n  received_at: new Date().toISOString(),\n  _t_start: Date.now()\n} }];"
+      },
+      "id": "validate",
+      "name": "Validate + Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -840,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json._ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if_ok",
+      "name": "IF valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"error\": $json._message } }}",
+        "options": {
+          "responseCode": "={{ $json._status }}"
+        }
+      },
+      "id": "respond_rejected",
+      "name": "Respond rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deterministic rules first. Cheap, no LLM. Sets a category + confidence,\n// and decides whether the LLM is actually needed.\nconst j = $('Validate + Auth').first().json;\nconst text = `${j.subject} ${j.text}`.toLowerCase();\n\nconst RULES = [\n  { category: 'spam',         conf: 0.97, any: ['unsubscribe', 'viagra', 'crypto giveaway', 'click here to win'] },\n  { category: 'order_status', conf: 0.9,  any: ['where is my order', 'tracking number', 'order #', 'order number', 'has it shipped'] },\n  { category: 'refund',       conf: 0.9,  any: ['refund', 'money back', 'return the item', 'chargeback'] },\n  { category: 'shipping',     conf: 0.85, any: ['delivery', 'shipping cost', 'how long to ship', 'customs'] },\n  { category: 'sales_lead',   conf: 0.85, any: ['bulk order', 'wholesale', 'reseller', 'distributor', 'bulk pricing'] },\n  { category: 'complaint',    conf: 0.8,  any: ['broken', 'damaged', 'never arrived', 'terrible', 'worst'] }\n];\n\nlet hit = null;\nfor (const r of RULES) {\n  if (r.any.some(k => text.includes(k))) { hit = r; break; }\n}\n\nconst out = { ...j };\nif (hit) {\n  out.rules_category = hit.category;\n  out.rules_confidence = hit.conf;\n  out.needs_llm = hit.conf < 0.85; // confident rules skip the LLM entirely\n  out.path = out.needs_llm ? 'rules+llm' : 'rules';\n} else {\n  out.rules_category = null;\n  out.rules_confidence = 0;\n  out.needs_llm = true;\n  out.path = 'llm';\n}\nreturn [{ json: out }];"
+      },
+      "id": "rules",
+      "name": "Rules classifier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.needs_llm }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if_llm",
+      "name": "IF needs LLM",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434') + '/api/chat' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $env.OLLAMA_MODEL || 'gemma4:latest',\n  stream: false,\n  format: 'json',\n  messages: [\n    { role: 'system', content: 'You triage inbound customer messages for an online marketplace seller. Category definitions - order_status: asking where an existing order or shipment is; refund: wants money back or to return or exchange an item; shipping: pre-purchase questions about delivery cost, time, or destinations; complaint: something went wrong (damaged, defective, wrong item, angry); sales_lead: ONLY bulk, wholesale, reseller, or B2B buying intent, not ordinary product questions; spam: promotions, scams, or irrelevant; other: general questions that fit none of the above, for example store hours, account changes, gift cards, or product material. Reply ONLY with JSON: {\"category\": one of [order_status,refund,shipping,complaint,sales_lead,spam,other], \"priority\": one of [low,normal,high], \"draft_reply\": short reply, \"extracted\": object with any order numbers/emails found}.' },\n    { role: 'user', content: 'Subject: ' + $json.subject + '\\nMessage: ' + $json.text }\n  ]\n}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "llm",
+      "name": "LLM classify (Ollama)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -40,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the LLM JSON response and attach token/latency metrics from Ollama.\nconst src = $('Rules classifier').first().json;\nconst resp = $input.first().json;\n\nlet parsed = {};\ntry { parsed = JSON.parse(resp.message?.content || '{}'); } catch (e) { parsed = {}; }\n\nconst prompt_tokens = resp.prompt_eval_count || 0;\nconst output_tokens = resp.eval_count || 0;\nconst latency_ms = resp.total_duration ? Math.round(resp.total_duration / 1e6) : null;\n\nreturn [{ json: {\n  ...src,\n  llm_category: parsed.category || null,\n  priority: parsed.priority || 'normal',\n  draft_reply: parsed.draft_reply || '',\n  extracted: parsed.extracted || {},\n  prompt_tokens,\n  output_tokens,\n  llm_latency_ms: latency_ms\n} }];"
+      },
+      "id": "parse_llm",
+      "name": "Parse LLM output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Converge both paths (rules-only and rules+llm). Compute final category,\n// route key, and cost/latency metrics. Cost is the EQUIVALENT hosted cost\n// (local Ollama is $0) so the workflow stays cost-aware regardless of provider.\nconst j = $input.first().json;\n\nconst category = j.llm_category || j.rules_category || 'other';\nconst confidence = j.llm_category ? null : j.rules_confidence;\nconst confidence_source = j.llm_category ? 'llm' : 'rules';\n\nconst ROUTE = {\n  sales_lead: 'telegram_hot_lead',\n  complaint: 'telegram_priority',\n  refund: 'queue_refunds',\n  order_status: 'sheets_log',\n  shipping: 'sheets_log',\n  spam: 'drop',\n  other: 'sheets_log'\n};\n\n// Illustrative hosted price (per 1M tokens) to show cost-awareness; configurable.\nconst PRICE_IN = Number($env.PRICE_PER_M_INPUT || 0.2);\nconst PRICE_OUT = Number($env.PRICE_PER_M_OUTPUT || 0.2);\nconst cost_equiv_usd = (((j.prompt_tokens || 0) * PRICE_IN) + ((j.output_tokens || 0) * PRICE_OUT)) / 1e6;\n\n\nreturn [{ json: {\n  external_id: j.external_id,\n  channel: j.channel,\n  from: j.from,\n  category,\n  priority: j.priority || 'normal',\n  confidence,\n  confidence_source,\n  path: j.path,\n  // rules' tentative call, kept so we can measure the LLM's marginal value\n  // (rules-only baseline) and how often the LLM overrides the rules.\n  rules_category: j.rules_category || null,\n  rules_confidence: j.rules_confidence || 0,\n  route: ROUTE[category],\n  draft_reply: j.draft_reply || '',\n  extracted: j.extracted || {},\n  metrics: {\n    used_llm: j.path !== 'rules',\n    prompt_tokens: j.prompt_tokens || 0,\n    output_tokens: j.output_tokens || 0,\n    llm_latency_ms: j.llm_latency_ms || 0,\n    total_latency_ms: Date.now() - j._t_start,\n    cost_equiv_usd: Number(cost_equiv_usd.toFixed(6))\n  },\n  received_at: j.received_at\n} }];"
+      },
+      "id": "assemble",
+      "name": "Assemble + metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public",
+          "cachedResultName": "public"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "list",
+          "value": "triage_log",
+          "cachedResultName": "triage_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "external_id": "={{ $json.external_id }}",
+            "channel": "={{ $json.channel }}",
+            "from_addr": "={{ $json.from }}",
+            "category": "={{ $json.category }}",
+            "priority": "={{ $json.priority }}",
+            "confidence": "={{ $json.confidence }}",
+            "path": "={{ $json.path }}",
+            "route": "={{ $json.route }}",
+            "used_llm": "={{ $json.metrics.used_llm }}",
+            "prompt_tokens": "={{ $json.metrics.prompt_tokens }}",
+            "output_tokens": "={{ $json.metrics.output_tokens }}",
+            "llm_latency_ms": "={{ $json.metrics.llm_latency_ms }}",
+            "total_latency_ms": "={{ $json.metrics.total_latency_ms }}",
+            "cost_equiv_usd": "={{ $json.metrics.cost_equiv_usd }}",
+            "received_at": "={{ $json.received_at }}"
+          },
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "pg_log",
+      "name": "Log to Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        640,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "CHQthfKj5ZxNd53a",
+          "name": "Postgres account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "telegram_hot_lead",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "outputKey": "hot_lead"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "telegram_priority",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "outputKey": "priority"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "drop",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "outputKey": "drop"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        620,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "route_hot",
+      "name": "→ Telegram hot lead (stub)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "route_priority",
+      "name": "→ Telegram priority (stub)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "route_drop",
+      "name": "→ Drop (stub)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "route_sheets",
+      "name": "→ Sheets log (stub)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond_ok",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1080,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate + Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate + Auth": {
+      "main": [
+        [
+          {
+            "node": "IF valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF valid": {
+      "main": [
+        [
+          {
+            "node": "Idempotency check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Idempotency check": {
+      "main": [
+        [
+          {
+            "node": "IF duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF duplicate": {
+      "main": [
+        [
+          {
+            "node": "Rules classifier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rules classifier": {
+      "main": [
+        [
+          {
+            "node": "IF needs LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF needs LLM": {
+      "main": [
+        [
+          {
+            "node": "LLM classify (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble + metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM classify (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM output": {
+      "main": [
+        [
+          {
+            "node": "Assemble + metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble + metrics": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "→ Telegram hot lead (stub)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "→ Telegram priority (stub)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "→ Drop (stub)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "→ Sheets log (stub)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "→ Telegram hot lead (stub)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "→ Telegram priority (stub)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "→ Drop (stub)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "→ Sheets log (stub)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "errorHandler"
+  },
+  "active": false
+}

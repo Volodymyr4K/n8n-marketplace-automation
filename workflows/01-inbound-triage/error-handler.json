@@ -1,0 +1,38 @@
+{
+  "id": "errorHandler",
+  "name": "00 · Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "errtrigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-400, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs automatically whenever a workflow that points its 'Error workflow'\n// setting here throws an unhandled error. Formats the failure for alerting/logging.\nconst e = $input.first().json;\nconst out = {\n  marker: 'ACME_ERROR_HANDLER',\n  workflow: e.workflow && e.workflow.name,\n  failed_node: e.execution && e.execution.lastNodeExecuted,\n  error: e.execution && e.execution.error && e.execution.error.message,\n  execution_id: e.execution && e.execution.id,\n  at: new Date().toISOString()\n};\nconsole.log('[ERROR-HANDLER]', JSON.stringify(out));\nreturn [{ json: out }];"
+      },
+      "id": "format_err",
+      "name": "Format error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-180, 300]
+    },
+    {
+      "parameters": {},
+      "id": "alert_stub",
+      "name": "→ Alert (Telegram stub)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [60, 300]
+    }
+  ],
+  "connections": {
+    "Error Trigger": { "main": [[{ "node": "Format error", "type": "main", "index": 0 }]] },
+    "Format error": { "main": [[{ "node": "→ Alert (Telegram stub)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}
