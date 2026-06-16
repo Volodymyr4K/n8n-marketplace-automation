@@ -8,22 +8,30 @@ This is the depth showcase of the repo. The other flows are lighter by design.
 
 ## Pipeline
 
-```
-Webhook
-  → Validate + Auth        (required fields; X-Webhook-Secret if configured)
-  → IF valid ─ no ─────────→ Respond 401/400
-       └ yes
-  → Rules classifier        (keyword rules; confident hits skip the LLM)
-  → IF needs LLM ─ no ──────────────────────────┐
-       └ yes → LLM classify (Ollama) → Parse ────┤
-  → Assemble + metrics       (final category, route, cost/latency/tokens)
-  → Route (switch)           (hot lead / priority / drop / sheets)
-  → Respond 200              (full JSON result)
+The actual node graph (rules-first; the LLM runs only when the rules aren't confident):
+
+```mermaid
+flowchart TD
+  WH([Webhook]) --> DEDUP["Idempotency check<br/>atomic Postgres claim"]
+  DEDUP --> ISDUP{Duplicate?}
+  ISDUP -- yes --> RDUP["Respond duplicate"]
+  ISDUP -- no --> VAL["Validate + Auth<br/>required fields · X-Webhook-Secret"]
+  VAL --> ISVALID{Valid?}
+  ISVALID -- no --> R400["Respond 401 / 400"]
+  ISVALID -- yes --> RULES["Rules classifier<br/>keyword rules; confident hits skip the LLM"]
+  RULES --> NEEDLLM{Needs LLM?}
+  NEEDLLM -- no --> ASM["Assemble + metrics<br/>category · route · cost/latency/tokens"]
+  NEEDLLM -- yes --> LLM["LLM classify · Ollama"] --> PARSE["Parse output"] --> ASM
+  ASM --> LOG[("Log to Postgres<br/>triage_log")]
+  ASM --> ROUTE{Route}
+  ASM --> R200["Respond 200<br/>full JSON result"]
+  ROUTE --> T1[hot lead] & T2[priority] & T3[drop] & T4[sheets]
 ```
 
 ## Setup
 
-1. Start n8n: `npx n8n` → http://localhost:5678
+1. Start n8n via the repo's dev script (sets the env these Code nodes need):
+   `./scripts/dev.sh` → http://localhost:5678
 2. Import this file: **Workflows → Import from File →** `inbound-triage.json`
 3. Local LLM (zero cost):
    ```bash
@@ -104,7 +112,7 @@ Real `triage_log` rows from local runs:
 > needs a credential pointing at the DB (`docker compose up -d` or a local Postgres on
 > `127.0.0.1:5432`).
 
-Not done yet (planned, tracked in PLAN.md):
+Not done yet (planned):
 - **Route targets are stubs** (no-op nodes). Real Telegram / Google Sheets / CRM come
   with flows #3–#4 and the integration pass.
 
